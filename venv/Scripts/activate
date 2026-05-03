@@ -39,10 +39,17 @@ deactivate nondestructive
 if [ "${OSTYPE:-}" = "cygwin" ] || [ "${OSTYPE:-}" = "msys" ] ; then
     # transform D:\path\to\venv to /d/path/to/venv on MSYS
     # and to /cygdrive/d/path/to/venv on Cygwin
+<<<<<<< HEAD
+    export VIRTUAL_ENV=$(cygpath "C:\Users\david\OneDrive\Escritorio\APP Agentes\APP2\frontend\venv")
+else
+    # use the path as-is
+    export VIRTUAL_ENV="C:\Users\david\OneDrive\Escritorio\APP Agentes\APP2\frontend\venv"
+=======
     export VIRTUAL_ENV=$(cygpath "C:\Users\david\OneDrive\Escritorio\APP Agentes\APP\frontend\venv")
 else
     # use the path as-is
     export VIRTUAL_ENV="C:\Users\david\OneDrive\Escritorio\APP Agentes\APP\frontend\venv"
+>>>>>>> 937af6bc3373a013ac6d3918c0a58e699f791767
 fi
 
 _OLD_VIRTUAL_PATH="$PATH"

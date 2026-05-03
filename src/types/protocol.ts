@@ -1,8 +1,8 @@
 /**
  * Tipos compartidos con el backend.
  *
- * Estos tipos reflejan exactamente los esquemas Pydantic definidos en
- * `backend/app/schemas/messages.py`. Si cambia uno, sincronizar el otro.
+ * Reflejan los esquemas Pydantic de `backend/app/schemas/messages.py`.
+ * Si cambia uno, sincronizar el otro.
  */
 
 // ---------------------------------------------------------------------------
@@ -16,6 +16,18 @@ export const TransferMechanism = {
 } as const;
 export type TransferMechanism =
   (typeof TransferMechanism)[keyof typeof TransferMechanism];
+
+export const MECHANISM_ORDER: TransferMechanism[] = [
+  TransferMechanism.PLAIN_TEXT,
+  TransferMechanism.STRUCTURED_SUMMARY,
+  TransferMechanism.CHAIN_OF_THOUGHT,
+];
+
+export const MECHANISM_LABEL: Record<TransferMechanism, string> = {
+  [TransferMechanism.PLAIN_TEXT]: "Texto plano",
+  [TransferMechanism.STRUCTURED_SUMMARY]: "Resumen estructurado",
+  [TransferMechanism.CHAIN_OF_THOUGHT]: "Cadena de razonamiento",
+};
 
 export const AgentId = {
   OPERATIONS: "ops",
@@ -40,6 +52,10 @@ export const EventType = {
   HANDOFF: "handoff",
   FINAL_RECOMMENDATION: "final_recommendation",
   METRICS: "metrics",
+  EVALUATION: "evaluation",
+  RUN_START: "run_start",
+  RUN_END: "run_end",
+  COMPARATIVE_REPORT: "comparative_report",
   SESSION_END: "session_end",
   ERROR: "error",
 } as const;
@@ -51,7 +67,6 @@ export type EventType = (typeof EventType)[keyof typeof EventType];
 
 export interface SessionRequest {
   scenario_id: string;
-  mechanism: TransferMechanism;
   use_real_llm: boolean;
 }
 
@@ -119,6 +134,59 @@ export interface MetricsEvent extends BaseEvent {
   traceability_score: number | null;
 }
 
+export interface RunStartEvent extends BaseEvent {
+  type: typeof EventType.RUN_START;
+  run_index: number;
+  mechanism: TransferMechanism;
+}
+
+export interface FactorCoverage {
+  label: string;
+  keywords: string[];
+  matched_keywords: string[];
+  covered: boolean;
+}
+
+export interface MechanismEvaluationDetails {
+  completeness_score: number;
+  factors_total: number;
+  factors_covered: number;
+  factors_detail: FactorCoverage[];
+  coherence_score: number;
+  coherence_breakdown: Record<string, number>;
+  traceability_score: number;
+  traceability_breakdown: Record<string, number>;
+  total_tokens: number;
+  tokens_breakdown: Record<string, number>;
+}
+
+export interface MechanismEvaluation {
+  mechanism: TransferMechanism;
+  completeness: number;
+  coherence: number;
+  traceability: number;
+  efficiency_tokens: number;
+  elapsed_seconds: number;
+  selected_employees: string[];
+  final_recommendation: string;
+  details: MechanismEvaluationDetails;
+}
+
+export interface RunEndEvent extends BaseEvent {
+  type: typeof EventType.RUN_END;
+  run_index: number;
+  mechanism: TransferMechanism;
+  evaluation: MechanismEvaluation;
+}
+
+export interface ComparativeReportEvent extends BaseEvent {
+  type: typeof EventType.COMPARATIVE_REPORT;
+  scenario_id: string;
+  backend: string;
+  runs: MechanismEvaluation[];
+  winner_per_metric: Record<string, TransferMechanism>;
+}
+
 export interface SessionEndEvent extends BaseEvent {
   type: typeof EventType.SESSION_END;
   session_id: string;
@@ -138,6 +206,9 @@ export type ServerEvent =
   | HandoffEvent
   | FinalRecommendationEvent
   | MetricsEvent
+  | RunStartEvent
+  | RunEndEvent
+  | ComparativeReportEvent
   | SessionEndEvent
   | ErrorEvent;
 
@@ -152,6 +223,7 @@ export interface Scenario {
   project_id: string;
   operations_brief: string;
   expected_difficulty: "easy" | "medium" | "hard";
+  expected_factors?: [string, string[]][];
 }
 
 export interface Employee {
@@ -168,7 +240,7 @@ export interface Employee {
 }
 
 // ---------------------------------------------------------------------------
-// TIPOS DE UI (estado local del cliente)
+// ESTADO DE UI
 // ---------------------------------------------------------------------------
 
 export interface ChatMessage {
@@ -189,15 +261,26 @@ export interface HandoffLog {
   timestamp: string;
 }
 
-export interface SessionState {
-  status: "idle" | "running" | "done" | "error";
-  sessionId: string | null;
-  backend: string | null;
+/**
+ * Estado por cada uno de los 3 runs de la sesión comparativa.
+ */
+export interface RunState {
+  mechanism: TransferMechanism;
+  status: "pending" | "running" | "done";
   agentStatus: Record<AgentId, AgentStatus>;
   messages: ChatMessage[];
   handoffs: HandoffLog[];
   finalRecommendation: string | null;
   selectedEmployees: string[];
-  metrics: MetricsEvent | null;
+  evaluation: MechanismEvaluation | null;
+}
+
+export interface SessionState {
+  status: "idle" | "running" | "done" | "error";
+  sessionId: string | null;
+  backend: string | null;
+  runs: Record<TransferMechanism, RunState>;
+  activeRun: TransferMechanism | null;     // Cuál se está ejecutando ahora.
+  comparativeReport: ComparativeReportEvent | null;
   errorMessage: string | null;
 }

@@ -2,31 +2,28 @@
  * App: pantalla principal del prototipo.
  *
  * Layout:
- *   ┌─────────────────────────────── HEADER ───────────────────────────────┐
- *   │ ControlBar (escenario, mecanismo, motor, run/reset)                  │
- *   ├──────────────────────────────────────────────────────────────────────┤
- *   │ AgentCanvas: [ Operaciones ] [ Transfer Lane ] [ RRHH ]              │
- *   ├──────────────────────────────────────────────────────────────────────┤
- *   │ HandoffLog (left)                  │  MetricsPanel (right)           │
- *   └──────────────────────────────────────────────────────────────────────┘
+ *   ┌─────────────────────── HEADER + ControlBar ────────────────────────┐
+ *   ├────────────────────────────────────────────────────────────────────┤
+ *   │ RunCanvas — Texto plano                                            │
+ *   │ RunCanvas — Resumen estructurado                                   │
+ *   │ RunCanvas — Cadena de razonamiento                                 │
+ *   ├────────────────────────────────────────────────────────────────────┤
+ *   │ ComparativePanel — tabla con las 4 variables dependientes          │
+ *   └────────────────────────────────────────────────────────────────────┘
  */
 import { useEffect, useState } from "react";
-import { AgentCanvas } from "./components/AgentCanvas";
+import { ComparativePanel } from "./components/ComparativePanel";
 import { ControlBar } from "./components/ControlBar";
-import { HandoffLogPanel } from "./components/HandoffLog";
-import { MetricsPanel } from "./components/MetricsPanel";
+import { RunCanvas } from "./components/RunCanvas";
 import { useAgentSession } from "./hooks/useAgentSession";
 import { api } from "./lib/api";
-import { type Scenario, TransferMechanism } from "./types/protocol";
+import { type Scenario, MECHANISM_ORDER } from "./types/protocol";
 
 export default function App() {
   const { state, start, reset } = useAgentSession();
 
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [scenarioId, setScenarioId] = useState<string>("SC-001");
-  const [mechanism, setMechanism] = useState<TransferMechanism>(
-    TransferMechanism.STRUCTURED_SUMMARY
-  );
   const [useRealLlm, setUseRealLlm] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -42,11 +39,9 @@ export default function App() {
 
   const handleRun = () => {
     reset();
-    // Pequeño delay para que el reset se aplique antes de iniciar.
     setTimeout(() => {
       start({
         scenario_id: scenarioId,
-        mechanism,
         use_real_llm: useRealLlm,
       });
     }, 50);
@@ -68,9 +63,9 @@ export default function App() {
               <span className="text-hr">Lab</span>
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-slate-400">
-              Visualización en tiempo real del flujo de contexto entre un
-              agente de Operaciones y un agente de Recursos Humanos bajo tres
-              mecanismos de transferencia.
+              Ejecución comparativa de los tres mecanismos de transferencia de
+              contexto sobre el mismo escenario. Las cuatro variables
+              dependientes se calculan al final de cada corrida.
             </p>
           </div>
           {currentScenario && (
@@ -101,8 +96,6 @@ export default function App() {
           scenarios={scenarios}
           scenarioId={scenarioId}
           setScenarioId={setScenarioId}
-          mechanism={mechanism}
-          setMechanism={setMechanism}
           useRealLlm={useRealLlm}
           setUseRealLlm={setUseRealLlm}
           state={state}
@@ -110,25 +103,26 @@ export default function App() {
           onReset={reset}
         />
 
-        {/* Canvas central — split view */}
-        <section className="h-[60vh] min-h-[500px]">
-          <AgentCanvas state={state} mechanism={mechanism} />
+        {/* Tres runs apilados */}
+        <section className="space-y-4">
+          {MECHANISM_ORDER.map((mech) => (
+            <RunCanvas
+              key={mech}
+              run={state.runs[mech]}
+              isActive={state.activeRun === mech}
+            />
+          ))}
         </section>
 
-        {/* Inferior: log + métricas */}
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <HandoffLogPanel handoffs={state.handoffs} />
-          <MetricsPanel
-            metrics={state.metrics}
-            selectedEmployees={state.selectedEmployees}
-            finalRecommendation={state.finalRecommendation}
-          />
-        </section>
+        {/* Panel comparativo central — el corazón del análisis */}
+        <ComparativePanel
+          comparativeReport={state.comparativeReport}
+          runs={state.runs}
+        />
 
-        {/* Footer */}
         <footer className="pt-4 text-center font-mono text-[10px] uppercase tracking-[0.22em] text-slate-600">
           Mecanismos de transferencia de contexto entre agentes de IA
-          especializados
+          especializados — variables dependientes 8.3.2
         </footer>
       </div>
     </div>

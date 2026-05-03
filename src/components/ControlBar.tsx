@@ -2,12 +2,14 @@
  * ControlBar: panel de control superior.
  *
  *   - Selección de escenario.
- *   - Selección de mecanismo de transferencia (variable independiente).
  *   - Toggle "use_real_llm" (si hay claves configuradas).
  *   - Botones Run / Reset.
+ *
+ * El selector de mecanismo fue removido: cada ejecución corre los TRES
+ * mecanismos en secuencia automáticamente para producir el análisis
+ * comparativo de la sección 8.3.2 de la tesis.
  */
 import {
-  TransferMechanism,
   type Scenario,
   type SessionState,
 } from "../types/protocol";
@@ -16,8 +18,6 @@ interface Props {
   scenarios: Scenario[];
   scenarioId: string;
   setScenarioId: (id: string) => void;
-  mechanism: TransferMechanism;
-  setMechanism: (m: TransferMechanism) => void;
   useRealLlm: boolean;
   setUseRealLlm: (b: boolean) => void;
   state: SessionState;
@@ -25,31 +25,11 @@ interface Props {
   onReset: () => void;
 }
 
-const MECHANISMS: { id: TransferMechanism; label: string; subtitle: string }[] = [
-  {
-    id: TransferMechanism.PLAIN_TEXT,
-    label: "Texto plano",
-    subtitle: "Línea base narrativa",
-  },
-  {
-    id: TransferMechanism.STRUCTURED_SUMMARY,
-    label: "Resumen estructurado",
-    subtitle: "JSON con campos semánticos",
-  },
-  {
-    id: TransferMechanism.CHAIN_OF_THOUGHT,
-    label: "Cadena de razonamiento",
-    subtitle: "Pasos enumerados explícitos",
-  },
-];
-
 export function ControlBar(props: Props) {
   const {
     scenarios,
     scenarioId,
     setScenarioId,
-    mechanism,
-    setMechanism,
     useRealLlm,
     setUseRealLlm,
     state,
@@ -62,10 +42,9 @@ export function ControlBar(props: Props) {
   return (
     <div className="panel">
       <div className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-end">
-        {/* Escenario */}
-        <div className="flex flex-col gap-1.5 lg:w-72">
+        <div className="flex flex-col gap-1.5 lg:w-96">
           <label className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
-            Escenario
+            Escenario de prueba
           </label>
           <select
             value={scenarioId}
@@ -81,42 +60,19 @@ export function ControlBar(props: Props) {
           </select>
         </div>
 
-        {/* Mecanismo */}
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
-            Mecanismo de transferencia
-          </label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {MECHANISMS.map((m) => {
-              const active = mechanism === m.id;
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => setMechanism(m.id)}
-                  disabled={isRunning}
-                  className={`rounded-lg border px-3 py-2 text-left transition disabled:opacity-50 ${
-                    active
-                      ? "border-ops/60 bg-ops/10"
-                      : "border-ink-700/60 bg-ink-800/60 hover:border-ink-600"
-                  }`}
-                >
-                  <div
-                    className={`font-display text-sm font-semibold ${
-                      active ? "text-ops" : "text-slate-200"
-                    }`}
-                  >
-                    {m.label}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                    {m.subtitle}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex-1">
+          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
+            Modo de ejecución
+          </p>
+          <p className="mt-1.5 text-sm text-slate-300">
+            <span className="font-display font-semibold text-slate-100">
+              Comparativo triple
+            </span>{" "}
+            — los tres mecanismos se ejecutan secuencialmente sobre el mismo
+            escenario para evaluar las cuatro variables dependientes.
+          </p>
         </div>
 
-        {/* Toggle real LLM */}
         <div className="flex flex-col gap-1.5">
           <label className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
             Motor
@@ -139,14 +95,13 @@ export function ControlBar(props: Props) {
           </button>
         </div>
 
-        {/* Acciones */}
         <div className="flex gap-2">
           <button
             onClick={onRun}
             disabled={isRunning}
-            className="rounded-lg bg-ops px-4 py-2 font-display text-sm font-semibold text-ink-950 transition hover:brightness-110 disabled:opacity-50"
+            className="rounded-lg bg-ops px-5 py-2 font-display text-sm font-semibold text-ink-950 transition hover:brightness-110 disabled:opacity-50"
           >
-            {isRunning ? "Ejecutando…" : "Ejecutar"}
+            {isRunning ? "Ejecutando 3 runs…" : "Ejecutar comparativa"}
           </button>
           <button
             onClick={onReset}
@@ -158,7 +113,6 @@ export function ControlBar(props: Props) {
         </div>
       </div>
 
-      {/* Línea de estado */}
       <div className="border-t border-ink-700/60 px-5 py-2.5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-mono text-[11px] text-slate-500">
           <span>
@@ -168,13 +122,21 @@ export function ControlBar(props: Props) {
           {state.sessionId && (
             <span>
               <span className="text-slate-600">session:</span>{" "}
-              <span className="text-slate-300">{state.sessionId.slice(0, 8)}</span>
+              <span className="text-slate-300">
+                {state.sessionId.slice(0, 8)}
+              </span>
             </span>
           )}
           {state.backend && (
             <span>
               <span className="text-slate-600">backend:</span>{" "}
               <span className="text-slate-300">{state.backend}</span>
+            </span>
+          )}
+          {state.activeRun && (
+            <span>
+              <span className="text-slate-600">activo:</span>{" "}
+              <span className="text-amber-300">{state.activeRun}</span>
             </span>
           )}
           {state.errorMessage && (

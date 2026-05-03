@@ -47,10 +47,10 @@ export function AgentPanel({ agentId, displayName, role, messages, status }: Pro
     status === AgentStatus.THINKING || status === AgentStatus.STREAMING;
 
   return (
-    <div className={`panel flex h-full flex-col ${a.glow}`}>
+    <div className={`panel flex h-72 flex-col ${a.glow}`}>
       {/* Header */}
       <div
-        className={`flex items-center justify-between border-b border-ink-700/60 px-5 py-4 ring-1 ${a.ring} rounded-t-2xl`}
+        className={`flex items-center justify-between border-b border-ink-700/60 px-4 py-2.5 ring-1 ${a.ring} rounded-t-2xl`}
       >
         <div className="flex items-center gap-3">
           <div className="relative">

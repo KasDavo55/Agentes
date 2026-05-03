@@ -1,54 +1,75 @@
 /**
  * Hook personalizado: gestión de sesión multiagente vía WebSocket.
  *
- * Encapsula:
- *   - Conexión / desconexión del WebSocket.
- *   - Reducer que consume eventos tipados y actualiza el estado de UI.
- *   - API mínima: `start(request)` y `reset()`.
+ * Diferencia clave con la versión anterior: cada evento se enruta al
+ * RUN correspondiente (texto plano / estructurado / chain of thought)
+ * mediante un campo `activeRun` que se actualiza con cada `run_start`.
  */
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import {
   AgentId,
   AgentStatus,
   EventType,
+  MECHANISM_ORDER,
+  TransferMechanism,
   type ChatMessage,
   type HandoffLog,
+  type RunState,
   type ServerEvent,
   type SessionRequest,
   type SessionState,
 } from "../types/protocol";
 
-const WS_URL =
+const RELATIVE_WS_URL =
+  typeof window !== "undefined"
+    ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
+        window.location.host
+      }/ws/session`
+    : "ws://localhost:8000/ws/session";
+
+const ABSOLUTE_WS_URL =
   typeof window !== "undefined"
     ? `ws://${window.location.host.replace(/:\d+$/, ":8000")}/ws/session`
     : "ws://localhost:8000/ws/session";
-
-// Si Vite está corriendo en :5173, el proxy redirige /ws al backend.
-// Por seguridad, intentamos primero la URL relativa.
-const RELATIVE_WS_URL =
-  typeof window !== "undefined"
-    ? `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws/session`
-    : WS_URL;
 
 // ---------------------------------------------------------------------------
 // REDUCER
 // ---------------------------------------------------------------------------
 
-const initialState: SessionState = {
-  status: "idle",
-  sessionId: null,
-  backend: null,
-  agentStatus: {
-    [AgentId.OPERATIONS]: AgentStatus.IDLE,
-    [AgentId.HR]: AgentStatus.IDLE,
-  },
-  messages: [],
-  handoffs: [],
-  finalRecommendation: null,
-  selectedEmployees: [],
-  metrics: null,
-  errorMessage: null,
-};
+function emptyRun(mechanism: TransferMechanism): RunState {
+  return {
+    mechanism,
+    status: "pending",
+    agentStatus: {
+      [AgentId.OPERATIONS]: AgentStatus.IDLE,
+      [AgentId.HR]: AgentStatus.IDLE,
+    },
+    messages: [],
+    handoffs: [],
+    finalRecommendation: null,
+    selectedEmployees: [],
+    evaluation: null,
+  };
+}
+
+function initialState(): SessionState {
+  const runs = MECHANISM_ORDER.reduce(
+    (acc, m) => {
+      acc[m] = emptyRun(m);
+      return acc;
+    },
+    {} as Record<TransferMechanism, RunState>
+  );
+  return {
+    status: "idle",
+    sessionId: null,
+    backend: null,
+    runs,
+    activeRun: null,
+    comparativeReport: null,
+    errorMessage: null,
+  };
+}
 
 type Action =
   | { kind: "RESET" }
@@ -60,16 +81,15 @@ type Action =
 function reducer(state: SessionState, action: Action): SessionState {
   switch (action.kind) {
     case "RESET":
-      return initialState;
+      return initialState();
 
     case "START":
-      return { ...initialState, status: "running" };
+      return { ...initialState(), status: "running" };
 
     case "WS_ERROR":
       return { ...state, status: "error", errorMessage: action.message };
 
     case "WS_CLOSED":
-      // Si la sesión terminó normalmente con session_end, no rebajamos a error.
       return state.status === "running"
         ? { ...state, status: "done" }
         : state;
@@ -80,6 +100,7 @@ function reducer(state: SessionState, action: Action): SessionState {
 }
 
 function applyEvent(state: SessionState, event: ServerEvent): SessionState {
+  // Dispatch global (no per-run)
   switch (event.type) {
     case EventType.SESSION_START:
       return {
@@ -88,31 +109,69 @@ function applyEvent(state: SessionState, event: ServerEvent): SessionState {
         backend: event.backend,
       };
 
-    case EventType.AGENT_STATUS:
+    case EventType.RUN_START: {
+      const next = { ...state.runs };
+      next[event.mechanism] = {
+        ...next[event.mechanism],
+        status: "running",
+      };
+      return { ...state, runs: next, activeRun: event.mechanism };
+    }
+
+    case EventType.RUN_END: {
+      const next = { ...state.runs };
+      next[event.mechanism] = {
+        ...next[event.mechanism],
+        status: "done",
+        evaluation: event.evaluation,
+      };
+      return { ...state, runs: next };
+    }
+
+    case EventType.COMPARATIVE_REPORT:
+      return { ...state, comparativeReport: event };
+
+    case EventType.SESSION_END:
+      return { ...state, status: "done", activeRun: null };
+
+    case EventType.ERROR:
       return {
         ...state,
-        agentStatus: {
-          ...state.agentStatus,
-          [event.agent]: event.status,
-        },
+        status: "error",
+        errorMessage: `${event.code}: ${event.message}`,
+      };
+  }
+
+  // Dispatch per-run (necesita activeRun válido)
+  if (!state.activeRun) return state;
+  const target = state.activeRun;
+  const run = state.runs[target];
+  const updatedRun = updateRun(run, event);
+  if (updatedRun === run) return state;
+  return {
+    ...state,
+    runs: { ...state.runs, [target]: updatedRun },
+  };
+}
+
+function updateRun(run: RunState, event: ServerEvent): RunState {
+  switch (event.type) {
+    case EventType.AGENT_STATUS:
+      return {
+        ...run,
+        agentStatus: { ...run.agentStatus, [event.agent]: event.status },
       };
 
     case EventType.AGENT_TOKEN: {
-      // Buscamos el último mensaje del agente; si no existe o está cerrado,
-      // creamos uno nuevo.
-      const last = state.messages[state.messages.length - 1];
-      if (
-        last &&
-        last.id === event.message_id &&
-        last.status === "streaming"
-      ) {
+      const last = run.messages[run.messages.length - 1];
+      if (last && last.id === event.message_id && last.status === "streaming") {
         const updated: ChatMessage = {
           ...last,
           content: last.content + event.token,
         };
         return {
-          ...state,
-          messages: [...state.messages.slice(0, -1), updated],
+          ...run,
+          messages: [...run.messages.slice(0, -1), updated],
         };
       }
       const fresh: ChatMessage = {
@@ -122,16 +181,16 @@ function applyEvent(state: SessionState, event: ServerEvent): SessionState {
         status: "streaming",
         timestamp: event.timestamp,
       };
-      return { ...state, messages: [...state.messages, fresh] };
+      return { ...run, messages: [...run.messages, fresh] };
     }
 
     case EventType.AGENT_MESSAGE: {
-      const idx = state.messages.findIndex((m) => m.id === event.message_id);
+      const idx = run.messages.findIndex((m) => m.id === event.message_id);
       if (idx === -1) {
         return {
-          ...state,
+          ...run,
           messages: [
-            ...state.messages,
+            ...run.messages,
             {
               id: event.message_id,
               agent: event.agent,
@@ -142,14 +201,14 @@ function applyEvent(state: SessionState, event: ServerEvent): SessionState {
           ],
         };
       }
-      const updated = [...state.messages];
+      const updated = [...run.messages];
       updated[idx] = { ...updated[idx], content: event.content, status: "done" };
-      return { ...state, messages: updated };
+      return { ...run, messages: updated };
     }
 
     case EventType.HANDOFF: {
       const log: HandoffLog = {
-        id: `handoff-${state.handoffs.length}`,
+        id: `${run.mechanism}-handoff-${run.handoffs.length}`,
         fromAgent: event.from_agent,
         toAgent: event.to_agent,
         mechanism: event.mechanism,
@@ -157,28 +216,18 @@ function applyEvent(state: SessionState, event: ServerEvent): SessionState {
         meta: event.payload_meta,
         timestamp: event.timestamp,
       };
-      return { ...state, handoffs: [...state.handoffs, log] };
+      return { ...run, handoffs: [...run.handoffs, log] };
     }
 
     case EventType.FINAL_RECOMMENDATION:
       return {
-        ...state,
+        ...run,
         finalRecommendation: event.content,
         selectedEmployees: event.selected_employees,
       };
 
-    case EventType.METRICS:
-      return { ...state, metrics: event };
-
-    case EventType.SESSION_END:
-      return { ...state, status: "done" };
-
-    case EventType.ERROR:
-      return {
-        ...state,
-        status: "error",
-        errorMessage: `${event.code}: ${event.message}`,
-      };
+    default:
+      return run;
   }
 }
 
@@ -187,7 +236,7 @@ function applyEvent(state: SessionState, event: ServerEvent): SessionState {
 // ---------------------------------------------------------------------------
 
 export function useAgentSession() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [state, dispatch] = useReducer(reducer, undefined, initialState);
   const wsRef = useRef<WebSocket | null>(null);
 
   const reset = useCallback(() => {
@@ -204,13 +253,11 @@ export function useAgentSession() {
     }
     dispatch({ kind: "START" });
 
-    // Preferimos la URL relativa (funciona con el proxy de Vite); si falla,
-    // intentaremos absoluta.
     let ws: WebSocket;
     try {
       ws = new WebSocket(RELATIVE_WS_URL);
     } catch {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(ABSOLUTE_WS_URL);
     }
     wsRef.current = ws;
 
@@ -239,7 +286,6 @@ export function useAgentSession() {
     };
   }, []);
 
-  // Cleanup al desmontar.
   useEffect(() => {
     return () => {
       if (wsRef.current) wsRef.current.close();

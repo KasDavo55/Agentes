@@ -19,12 +19,6 @@ interface Props {
   mechanism: TransferMechanism;
 }
 
-const MECH_LABEL: Record<TransferMechanism, string> = {
-  [TransferMechanism.PLAIN_TEXT]: "Texto plano",
-  [TransferMechanism.STRUCTURED_SUMMARY]: "Resumen estructurado",
-  [TransferMechanism.CHAIN_OF_THOUGHT]: "Cadena de razonamiento",
-};
-
 const MECH_COLOR: Record<TransferMechanism, string> = {
   [TransferMechanism.PLAIN_TEXT]: "text-slate-300",
   [TransferMechanism.STRUCTURED_SUMMARY]: "text-emerald-300",
@@ -46,33 +40,23 @@ export function TransferLane({ handoffs, mechanism }: Props) {
   }, [handoffs.length]);
 
   return (
-    <div className="panel flex h-full flex-col">
-      <div className="border-b border-ink-700/60 px-4 py-3">
-        <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
+    <div className="panel flex h-72 flex-col">
+      <div className="border-b border-ink-700/60 px-3 py-2">
+        <p className="font-mono text-[9px] uppercase tracking-[0.22em] text-slate-500">
           Transfer Lane
         </p>
-        <h3 className="mt-0.5 font-display text-sm font-semibold tracking-tight text-slate-100">
-          Mecanismo bajo prueba
+        <h3 className="mt-0.5 font-display text-xs font-semibold tracking-tight text-slate-100">
+          Flujo Ops ⇄ RRHH
         </h3>
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-between px-3 py-5">
-        {/* Etiqueta del mecanismo */}
-        <div className="flex flex-col items-center gap-1.5">
-          <div
-            className={`rounded-full border border-ink-700/60 bg-ink-800/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em] ${MECH_COLOR[mechanism]}`}
-          >
-            {MECH_LABEL[mechanism]}
-          </div>
-          <span className="text-[10px] text-slate-600">objetivo específico 2</span>
-        </div>
-
+      <div className="flex flex-1 flex-col items-center justify-between px-2 py-3">
         {/* Línea + flechas animadas */}
-        <div className="relative flex h-44 w-full items-center justify-center">
+        <div className="relative flex h-40 w-full items-center justify-center">
           <svg
             key={pulseKey}
             viewBox="0 0 80 200"
-            className="h-full w-20"
+            className="h-full w-16"
             preserveAspectRatio="none"
           >
             <defs>
@@ -81,14 +65,12 @@ export function TransferLane({ handoffs, mechanism }: Props) {
                 <stop offset="100%" stopColor="#a78bfa" stopOpacity="0.9" />
               </linearGradient>
             </defs>
-            {/* tubería estática */}
             <line
               x1="40" y1="10" x2="40" y2="190"
               stroke="url(#lane-grad)"
               strokeWidth="2"
               strokeOpacity="0.35"
             />
-            {/* flujo animado */}
             {direction && (
               <line
                 x1="40"
@@ -101,18 +83,16 @@ export function TransferLane({ handoffs, mechanism }: Props) {
                 className="animate-flow"
               />
             )}
-            {/* puntos extremos */}
             <circle cx="40" cy="10" r="4" fill="#22d3ee" />
             <circle cx="40" cy="190" r="4" fill="#a78bfa" />
           </svg>
         </div>
 
-        {/* Contador de handoffs */}
-        <div className="w-full space-y-1.5 text-center">
-          <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-slate-500">
-            Handoffs realizados
+        <div className="w-full space-y-1 text-center">
+          <div className="font-mono text-[9px] uppercase tracking-[0.22em] text-slate-500">
+            Handoffs
           </div>
-          <div className="font-display text-3xl font-bold text-slate-100">
+          <div className={`font-display text-2xl font-bold ${MECH_COLOR[mechanism]}`}>
             {handoffs.length}
           </div>
         </div>

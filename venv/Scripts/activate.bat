@@ -8,7 +8,11 @@ if defined _OLD_CODEPAGE (
     "%SystemRoot%\System32\chcp.com" 65001 > nul
 )
 
+<<<<<<< HEAD
+set VIRTUAL_ENV=C:\Users\david\OneDrive\Escritorio\APP Agentes\APP2\frontend\venv
+=======
 set VIRTUAL_ENV=C:\Users\david\OneDrive\Escritorio\APP Agentes\APP\frontend\venv
+>>>>>>> 937af6bc3373a013ac6d3918c0a58e699f791767
 
 if not defined PROMPT set PROMPT=$P$G
 
